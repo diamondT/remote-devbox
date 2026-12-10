@@ -34,6 +34,7 @@ dirs are mounted at the same absolute paths:
 | `~/.jdks` (ro)               | herdr, t3        |
 | `~/.local/state/herdr-core`  | herdr            |
 | `~/.m2/repository` (Maven cache) | herdr, t3    |
+| `~/.cargo/registry`, `~/.cargo/git` (Cargo download cache) | herdr |
 | `~/.t3`                      | t3               |
 | `/var/run/docker.sock`       | herdr, t3        |
 
@@ -105,7 +106,7 @@ docker compose exec t3 t3 pair  # pairing link for the T3 server
   npm package needs a postinstall step that bun skips by default.
 - Nothing is pinned. Builds always pull the base image and skip the layer
   cache (`pull` / `no_cache` in compose.yaml), so every rebuild fetches the
-  latest Bun, Claude Code, herdr-core, acli, worktrunk, Vite+, starship and Tailscale (the tailscale image is now
+  latest Bun, Claude Code, herdr-core, acli, worktrunk, Vite+, starship, Rust (stable, via rustup, herdr only) and Tailscale (the tailscale image is now
   built on top of `tailscale/tailscale:latest`, so it updates on `--build`
   rather than on every `up`). The Claude auto-updater is off, so rebuild to
   update.

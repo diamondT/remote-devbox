@@ -178,6 +178,8 @@ CMD ["t3", "serve"]
 FROM claude AS herdr
 ARG USERNAME
 ARG USER_UID=1000
+ARG USER_GID=1000
+ARG USER_HOME
 USER root
 # Password "*" = none set, but not "locked", so key-only SSH login works.
 # zsh is the login shell (SSH sessions, and herdr-core panes via $SHELL). The
@@ -204,6 +206,29 @@ RUN name="starship-$(uname -m)-unknown-linux-musl" \
  && tar -xzf "$name.tar.gz" \
  && install -m 755 starship /usr/local/bin/ \
  && cd / && rm -rf /tmp/starship
+
+# Rust: rustup's latest rustup-init, checked against its published SHA-256
+# (via /tmp as for acli), installs the stable toolchain (with clippy and
+# rustfmt) as the user into ~/.cargo and ~/.rustup, the same paths as on the
+# host. gcc and libc6-dev are the linker cargo builds need. /etc/zsh/zshenv
+# sources ~/.cargo/env like the host's ~/.zshenv (which isn't mounted), so
+# cargo is on PATH in SSH sessions and herdr-core panes; ENV PATH covers
+# `docker compose exec`.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/* \
+ && echo '[ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"' >> /etc/zsh/zshenv
+USER ${USER_UID}:${USER_GID}
+RUN url="https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init" \
+ && curl -fsSL -o /tmp/rustup-init "$url" \
+ && echo "$(curl -fsSL "$url.sha256" | cut -d' ' -f1)  /tmp/rustup-init" \
+      | sha256sum -c - \
+ && chmod 755 /tmp/rustup-init \
+ && /tmp/rustup-init -y --no-modify-path --profile minimal \
+      --default-toolchain stable -c clippy,rustfmt \
+ && rm /tmp/rustup-init
+USER root
+ENV PATH=${USER_HOME}/.cargo/bin:${PATH}
 
 # SSH sessions start with a clean environment; pam_env loads this file.
 RUN printf '%s\n' \
