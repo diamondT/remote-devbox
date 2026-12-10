@@ -210,12 +210,17 @@ RUN name="starship-$(uname -m)-unknown-linux-musl" \
 # Rust: rustup's latest rustup-init, checked against its published SHA-256
 # (via /tmp as for acli), installs the stable toolchain (with clippy and
 # rustfmt) as the user into ~/.cargo and ~/.rustup, the same paths as on the
-# host. gcc and libc6-dev are the linker cargo builds need. /etc/zsh/zshenv
+# host. gcc and libc6-dev are the linker cargo builds need; pkg-config and
+# libdbus-1-dev are for crates linking libdbus (e.g. bb's keyring), and the
+# webkit2gtk/appindicator/rsvg/xdo -dev packages for Tauri v2 apps (e.g.
+# bb-control-center), as listed in Tauri's Linux prerequisites. /etc/zsh/zshenv
 # sources ~/.cargo/env like the host's ~/.zshenv (which isn't mounted), so
 # cargo is on PATH in SSH sessions and herdr-core panes; ENV PATH covers
 # `docker compose exec`.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev \
+      pkg-config libdbus-1-dev \
+      libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
  && rm -rf /var/lib/apt/lists/* \
  && echo '[ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"' >> /etc/zsh/zshenv
 USER ${USER_UID}:${USER_GID}
