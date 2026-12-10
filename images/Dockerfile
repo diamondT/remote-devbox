@@ -26,8 +26,15 @@ RUN test -n "$DOCKER_GID" \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client ripgrep procps less tini \
-      python3 jq \
+      python3 jq locales \
  && rm -rf /var/lib/apt/lists/*
+
+# Locale: without one, shells run in the POSIX locale and mangle non-ASCII
+# input (e.g. Greek shows as <ffffffff>). C.UTF-8 is the default; en_US and
+# el_GR are generated too, as sshd accepts LANG/LC_* sent by SSH clients.
+RUN sed -i -E 's/^# *((en_US|el_GR)\.UTF-8 UTF-8)/\1/' /etc/locale.gen \
+ && locale-gen
+ENV LANG=C.UTF-8
 
 # Docker CLI with the compose and buildx plugins, from Docker's apt repo. No
 # daemon: the CLI talks to the host's engine through its mounted socket.
@@ -114,6 +121,17 @@ RUN test -n "$USERNAME" && test -n "$USER_HOME" \
  && chown -R "$USER_UID:$USER_GID" "$USER_HOME" \
  && install -d -m 700 -o "$USER_UID" -g "$USER_GID" "/run/user/$USER_UID"
 
+# Vite+ (vp): latest release via its installer, which checks the binary's npm
+# provenance. Installed as the user into ~/.local/share/vite-plus and
+# ~/.config/vite-plus, the same paths as on the host, so the host's ~/.zshrc
+# can source ~/.config/vite-plus/env. VP_NODE_MANAGER=yes lets vp provide
+# Node.js (the image has only Bun); CI skips the interactive prompts.
+USER ${USER_UID}:${USER_GID}
+RUN curl -fsSL -o /tmp/vp-install.sh https://vite.plus/install.sh \
+ && CI=1 VP_NODE_MANAGER=yes bash /tmp/vp-install.sh </dev/null \
+ && rm /tmp/vp-install.sh
+USER root
+
 # Testcontainers: containers started on the host's engine (via the mounted
 # socket) publish their ports on the host, not in this container's netns.
 ENV HOST_USER=${USERNAME} \
@@ -167,7 +185,7 @@ USER root
 # and bat (installed as batcat) are tools it uses.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      openssh-server zsh starship eza bat \
+      openssh-server zsh eza bat \
  && rm -rf /var/lib/apt/lists/* \
  && rm -f /etc/ssh/ssh_host_* \
  && curl -fsSL https://releases.herdr.dev/core/install.sh \
@@ -175,9 +193,22 @@ RUN apt-get update \
  && usermod -p '*' -s /usr/bin/zsh "$USERNAME"
 ENV SHELL=/usr/bin/zsh
 
+# Starship: latest release's static musl binary, checked against the published
+# SHA-256 (via /tmp as for acli). Debian's package lags behind the host's, and
+# older versions reject newer keys in the host's starship.toml.
+RUN name="starship-$(uname -m)-unknown-linux-musl" \
+ && url="https://github.com/starship/starship/releases/latest/download/$name.tar.gz" \
+ && mkdir /tmp/starship && cd /tmp/starship \
+ && curl -fsSL -o "$name.tar.gz" "$url" \
+ && echo "$(curl -fsSL "$url.sha256")  $name.tar.gz" | sha256sum -c - \
+ && tar -xzf "$name.tar.gz" \
+ && install -m 755 starship /usr/local/bin/ \
+ && cd / && rm -rf /tmp/starship
+
 # SSH sessions start with a clean environment; pam_env loads this file.
 RUN printf '%s\n' \
       'DISABLE_AUTOUPDATER=1' \
+      'LANG=C.UTF-8' \
       "XDG_RUNTIME_DIR=/run/user/${USER_UID}" \
       "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${USER_UID}/bus" \
       'TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal' \
